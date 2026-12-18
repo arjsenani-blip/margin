@@ -16594,3 +16594,4 @@ body.pmd-multi-doc #collab-chip {
 .pmd-nav-tab-btn:hover, .pmd-nav-tab-btn:focus-visible { opacity: 1; background: rgba(127,127,127,0.15); }
 .pmd-nav-tab .pmd-nav-tab-btn { visibility: hidden; }
 .pmd-nav-tab:hover .pmd-nav-tab-btn, .pmd-nav-tab:focus-within .pmd-nav-tab-btn { visibility: visible; }
+.pmd-nav-tab-rename { flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 2px 4px; margin: 1px 0; border: 1px solid rgba(var(--lb-accent-rgb, 70,110,220), 0.6); border-radius: 4px; background: var(--pmd-c-bg, #fff); color: inherit; outline: none; }

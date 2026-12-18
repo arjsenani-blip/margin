@@ -84,7 +84,7 @@ import { createNumberGlyph, numberingDisplaySig } from './numbering-plugin.js';
 import { computeNumbering } from './numbering.js';
 import { isRightClickContextMenu } from './context-menu-gate.js';
 import {
-  docTabs, activeTabId, selectTab, addTab, deleteTab, DOC_TAB_CHANGE_EVENT,
+  docTabs, activeTabId, selectTab, addTab, renameTab, deleteTab, DOC_TAB_CHANGE_EVENT,
 } from './doc-tabs.js';
 import { showConfirm } from './confirm-dialog.js';
 
@@ -1044,8 +1044,19 @@ export class NavigationPanel {
     return tabs.find((t) => t.id === id) ?? tabs[0]!;
   }
 
+  /** The tab being named in the sidebar (just added, or double-clicked). */
+  private renamingTabId: string | null = null;
+  private tabRenameDraft: string | null = null;
+
+  private startTabRename(id: string): void {
+    this.renamingTabId = id;
+    this.tabRenameDraft = null;
+    if (this.view) this.renderTabs(this.view.state.doc);
+  }
+
   /** Google Docs-style tab list: tabs and subtabs, the caret's tab marked.
-   *  Click a tab to show it; + adds a subtab; × deletes the tab. */
+   *  Click a tab to show it, double-click to rename it; + adds a subtab and
+   *  names it right here; × deletes the tab. */
   private renderTabs(doc: PMNode): void {
     const el = this.tabsEl;
     el.replaceChildren();
@@ -1065,7 +1076,7 @@ export class NavigationPanel {
       add.textContent = '+';
       add.title = 'Add tab';
       add.setAttribute('aria-label', 'Add tab');
-      add.addEventListener('click', () => addTab(view));
+      add.addEventListener('click', () => this.startTabRename(addTab(view)));
       head.appendChild(add);
     }
     el.appendChild(head);
@@ -1083,6 +1094,45 @@ export class NavigationPanel {
       name.title = name.textContent;
       if (tab.id === activeId) name.setAttribute('aria-current', 'page');
       name.addEventListener('click', () => selectTab(view, tab.id));
+      if (!this.readOnly) name.addEventListener('dblclick', () => this.startTabRename(tab.id));
+      if (tab.id === this.renamingTabId && !this.readOnly) {
+        const input = document.createElement('input');
+        input.className = 'pmd-nav-tab-rename';
+        // The sidebar re-renders on its own schedule (doc changes, tab
+        // switches); the draft survives that, and only a real blur commits.
+        // Untouched name stays fully selected so typing replaces it.
+        const fresh = this.tabRenameDraft == null || this.tabRenameDraft === tab.title;
+        input.value = this.tabRenameDraft ?? tab.title;
+        this.tabRenameDraft = input.value;
+        input.setAttribute('aria-label', 'Tab name');
+        input.addEventListener('input', () => { this.tabRenameDraft = input.value; });
+        let done = false;
+        const finish = (save: boolean): void => {
+          if (done || this.renamingTabId !== tab.id) return;
+          done = true;
+          this.renamingTabId = null;
+          this.tabRenameDraft = null;
+          if (save) renameTab(view, tab.id, input.value);
+          this.renderTabs(view.state.doc);
+          view.focus();
+        };
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+          else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => {
+          setTimeout(() => { if (input.isConnected && document.activeElement !== input) finish(true); });
+        });
+        li.appendChild(input);
+        list.appendChild(li);
+        requestAnimationFrame(() => {
+          if (!input.isConnected) return;
+          input.focus();
+          if (fresh) input.select();
+          else input.setSelectionRange(input.value.length, input.value.length);
+        });
+        continue;
+      }
       li.appendChild(name);
       if (!this.readOnly) {
         if (tab.level < 3) {
@@ -1092,7 +1142,7 @@ export class NavigationPanel {
           sub.textContent = '+';
           sub.title = 'Add subtab';
           sub.setAttribute('aria-label', `Add subtab to ${name.textContent}`);
-          sub.addEventListener('click', () => addTab(view, tab.id));
+          sub.addEventListener('click', () => this.startTabRename(addTab(view, tab.id)));
           li.appendChild(sub);
         }
         const del = document.createElement('button');

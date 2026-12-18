@@ -117,6 +117,9 @@ export function docTabsPlugin(): Plugin<TabsState> {
     props: {
       decorations: (state) => docTabsKey.getState(state)?.deco ?? null,
       handleKeyDown(view, e) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          return enterFromTitle(view.state, view.dispatch);
+        }
         if (e.key !== 'a' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return false;
         if (!docTabs(view.state.doc).length) return false;
         return selectActiveTab(view.state, view.dispatch);
@@ -144,7 +147,7 @@ export function selectTab(view: EditorView, id: string): void {
 
 /** Add a tab at the end of the doc, or a subtab at the end of `parentId`'s
  *  subtabs. Turning tabs on wraps the existing content in "Tab 1". */
-export function addTab(view: EditorView, parentId: string | null = null): void {
+export function addTab(view: EditorView, parentId: string | null = null): string {
   const { schema } = view.state;
   const tabType = schema.nodes['doc_tab']!;
   const para = schema.nodes['paragraph']!;
@@ -158,10 +161,38 @@ export function addTab(view: EditorView, parentId: string | null = null): void {
   const at = parent ? subtreeEnd(tabs, parent) : tr.doc.content.size;
   const title = level === 1 ? 'Untitled tab' : 'Untitled subtab';
   const id = newHeadingId();
-  tr = tr.insert(at, [tabType.create({ id, level }, schema.text(title)), para.create()]);
-  tr.setSelection(TextSelection.create(tr.doc, at + 1, at + 1 + title.length)).scrollIntoView();
+  const tabNode = tabType.create({ id, level }, schema.text(title));
+  tr = tr.insert(at, [tabNode, para.create()]);
+  // Caret in the new tab's body: the tab shows, and the sidebar names it.
+  tr.setSelection(TextSelection.create(tr.doc, at + tabNode.nodeSize + 1)).scrollIntoView();
   view.dispatch(tr);
-  view.focus();
+  return id;
+}
+
+/** Set a tab's title (empty keeps the old one). */
+export function renameTab(view: EditorView, id: string, title: string): void {
+  const tab = docTabs(view.state.doc).find((t) => t.id === id);
+  const text = title.trim();
+  if (!tab || !text || text === tab.title) return;
+  const node = view.state.doc.nodeAt(tab.pos)!;
+  view.dispatch(view.state.tr.replaceWith(tab.pos + 1, tab.pos + 1 + node.content.size, view.state.schema.text(text)));
+}
+
+/** Enter in a tab title goes to the tab's body: it never splits the title
+ *  into a second tab. */
+export function enterFromTitle(state: EditorState, dispatch?: EditorView['dispatch']): boolean {
+  const { $head } = state.selection;
+  if ($head.parent.type.name !== 'doc_tab') return false;
+  if (dispatch) {
+    const after = $head.after(1);
+    const next = state.doc.nodeAt(after);
+    let tr = state.tr;
+    if (!next || !next.isTextblock || next.type.name === 'doc_tab') {
+      tr = tr.insert(after, state.schema.nodes['paragraph']!.create());
+    }
+    dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView());
+  }
+  return true;
 }
 
 /** Delete a tab, its subtabs and their content. */
